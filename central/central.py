@@ -5,6 +5,7 @@ import paho.mqtt.client as mqtt
 from dotenv import load_dotenv
 from telegram import Update
 from telegram.ext import ApplicationBuilder, CommandHandler, ContextTypes, filters
+from base_datos import mongo_disponible, preparar_indices, guardar_lectura, ultima_lectura, hora_local
 
 # Leo el token y mi chat del archivo .env, así no quedan escritos en el código
 load_dotenv()
@@ -13,26 +14,48 @@ CHAT_AUTORIZADO = int(os.getenv("TELEGRAM_CHAT_ID"))
 
 TOPIC_AMBIENTE = "emergentes/microinvernadero/ambiente/sim_ambiente_01"  # El mismo topic de la EA1
 
-# Aquí guardo la última lectura de cada fuente, cada una en su clave (None = todavía no llega nada)
-lecturas = {
-    "mqtt": None,
-    "telegram": None
-}
+
+# Revisa que el valor sea un número de verdad y finito (lo uso con lo que llega en el JSON de MQTT)
+def es_numero_finito(valor):
+    if isinstance(valor, bool):
+        return False  # En Python True/False pasan por números, por eso los descarto primero
+    if not isinstance(valor, (int, float)):
+        return False  # Texto, None, listas... no sirven
+    return math.isfinite(valor)  # Descarta NaN e infinito
 
 
 # Ruta 1: MQTT (automática)
 
 # Esta función se ejecuta sola cada vez que sim_ambiente_01 publica algo
 def on_message(client, userdata, message):
+    # 1. ¿El mensaje es un JSON con temperatura y humedad?
     try:
         datos = json.loads(message.payload)  # Paso el texto JSON a diccionario
-        lecturas["mqtt"] = {
-            "temperatura": datos["temperature_c"],
-            "humedad": datos["humidity_pct"]
-        }
-        print(f"[MQTT] {lecturas['mqtt']}")
-    except (ValueError, KeyError):
-        print("[MQTT] Me llegó un mensaje dañado o incompleto, lo ignoro")  # Así el programa no se cae
+        temperatura = datos["temperature_c"]
+        humedad = datos["humidity_pct"]
+    except (ValueError, KeyError, TypeError):
+        print("[MQTT] Rechazada: mensaje dañado o incompleto")  # Así el programa no se cae
+        return
+
+    # 2. ¿Son números finitos?
+    if not es_numero_finito(temperatura) or not es_numero_finito(humedad):
+        print(f"[MQTT] Rechazada: temperatura o humedad no es un número finito ({temperatura}, {humedad})")
+        return
+
+    # 3. ¿La humedad está entre 0 y 100?
+    if humedad < 0 or humedad > 100:
+        print(f"[MQTT] Rechazada: humedad fuera de 0 a 100 ({humedad})")
+        return
+
+    # La luz es opcional: si no vino o vino dañada, no la guardo
+    luz = datos.get("light_pct")
+    if not es_numero_finito(luz):
+        luz = None
+
+    # Si llegué hasta aquí la lectura es válida: la guardo en MongoDB
+    documento = guardar_lectura("mqtt", temperatura, humedad, luz)
+    texto_luz = "sin luz" if luz is None else f"luz {luz:g} %"
+    print(f"[MQTT] Guardada {hora_local(documento['fecha_hora'])}: {temperatura:g} °C, {humedad:g} % HR, {texto_luz}")
 
 
 # Ruta 2: Telegram (manual)
@@ -55,7 +78,7 @@ def convertir_numero(texto):
         return None
 
 
-# Responde /medir: valida la temperatura y la humedad y, si todo está bien, las guarda en la cajita de Telegram
+# Responde /medir: valida la temperatura y la humedad y, si todo está bien, las guarda en MongoDB como fuente telegram
 async def medir(update: Update, context: ContextTypes.DEFAULT_TYPE):
     partes = context.args  # Las palabras que escribí después de /medir. Ej: ["24.5", "68"]
 
@@ -90,32 +113,35 @@ async def medir(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text(f"Error: la humedad debe estar entre 0 y 100. Enviaste {humedad:g}.")
         return
 
-    # Si llegué hasta aquí todo está bien: guardo la lectura (solo en la cajita de Telegram)
-    lecturas["telegram"] = {
-        "temperatura": temperatura,
-        "humedad": humedad
-    }
-    print(f"[TELEGRAM] {lecturas['telegram']}")
+    # Si llegué hasta aquí todo está bien: guardo la lectura en MongoDB (sin luz, porque por Telegram no llega)
+    documento = guardar_lectura("telegram", temperatura, humedad)
+    print(f"[TELEGRAM] Guardada {hora_local(documento['fecha_hora'])}: {temperatura:g} °C, {humedad:g} % HR")
     await update.message.reply_text(f"Lectura manual registrada: {temperatura:g} °C, {humedad:g} % HR.")  # :g quita el .0 sobrante
 
 
-# Convierte una lectura en texto; si la cajita está vacía, simplemente digo que no hay datos
+# Convierte una lectura en texto; si la fuente no tiene datos, lo digo
 def describir(lectura):
     if lectura is None:
         return "sin datos todavía"
     else:
-        return f"{lectura['temperatura']:g} °C, {lectura['humedad']:g} % HR"
+        return f"{lectura['temperatura_c']:g} °C, {lectura['humedad_pct']:g} % HR ({hora_local(lectura['fecha_hora'])})"
 
 
-# Responde /estado: muestra cada fuente por separado, sin mezclarlas
+# Responde /estado: busca en MongoDB la última de cada fuente, así sigue funcionando después de reiniciar
 async def estado(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
-        f"Última lectura MQTT: {describir(lecturas['mqtt'])}\n"
-        f"Última lectura Telegram: {describir(lecturas['telegram'])}"
+        f"Última lectura MQTT: {describir(ultima_lectura('mqtt'))}\n"
+        f"Última lectura Telegram: {describir(ultima_lectura('telegram'))}"
     )
 
 
 # Arranque del programa
+
+# 0. Sin MongoDB no tengo dónde guardar, así que reviso que esté prendido antes de todo
+if not mongo_disponible():
+    print("No pude conectarme a MongoDB. Revisa que el servicio esté prendido y el MONGO_URI del .env.")
+    raise SystemExit(1)
+preparar_indices()
 
 # 1. Prendo MQTT primero y lo dejo trabajando por detrás
 cliente = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
