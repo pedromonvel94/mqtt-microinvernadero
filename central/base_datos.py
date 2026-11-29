@@ -45,6 +45,15 @@ def ultima_lectura(fuente):
     return coleccion.find_one({"fuente": fuente}, sort=[("fecha_hora", DESCENDING)])
 
 
+# Trae el historial de las fuentes pedidas entre dos fechas, de la más vieja a la más nueva
+def consultar_lecturas(fuentes, desde, hasta):
+    filtro = {
+        "fuente": {"$in": fuentes},                   # $in: que la fuente sea alguna de la lista
+        "fecha_hora": {"$gte": desde, "$lte": hasta}  # $gte: mayor o igual, $lte: menor o igual
+    }
+    return list(coleccion.find(filtro, {"_id": 0}).sort("fecha_hora", ASCENDING))  # {"_id": 0} no me trae el _id
+
+
 # Convierte la fecha UTC a la hora de mi computador para mostrarla
 def hora_local(fecha):
     return fecha.astimezone().strftime("%Y-%m-%d %H:%M:%S")
