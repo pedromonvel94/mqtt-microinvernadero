@@ -94,7 +94,7 @@ Además de las variables de la EA2, el archivo `.env` necesita:
 |---|---|
 | `MONGO_URI` | Dirección de MongoDB. Por defecto `mongodb://localhost:27017` |
 | `GEMINI_API_KEY` | API key de Gemini, creada en Google AI Studio |
-| `GEMINI_MODEL` | Modelo que redacta el resumen. Por defecto `gemini-3.5-flash` |
+| `GEMINI_MODEL` | Modelo que redacta el resumen. Por defecto `gemini-3.5-flash-lite` |
 
 La API key, igual que el token del bot, solo vive en el `.env`.
 
@@ -168,5 +168,5 @@ Cada solicitud de resumen queda en la consola del dashboard y en el archivo `reg
 
 ```
 2026-11-29 18:25:03 [INFO] Resumir periodo (Ambas, del 2026-01-01 00:00 al 2026-01-01 23:59): 0 lecturas. No se hizo ninguna solicitud al modelo.
-2026-11-29 18:29:47 [INFO] Resumir periodo (Ambas, del 2026-11-29 00:00 al 2026-11-29 23:59): 131 lecturas. Envío la solicitud a gemini-3.5-flash.
+2026-11-29 18:29:47 [INFO] Resumir periodo (Ambas, del 2026-11-29 00:00 al 2026-11-29 23:59): 131 lecturas. Envío la solicitud a gemini-3.5-flash-lite.
 ```

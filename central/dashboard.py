@@ -5,8 +5,8 @@ import streamlit as st
 from base_datos import mongo_disponible, consultar_lecturas
 from resumen import calcular_estadisticas, armar_mensaje, pedir_resumen, enviar_telegram, registro, GEMINI_MODEL
 
-# Colores de cada fuente, los mismos del diagrama de arquitectura
-COLORES = {"MQTT": "#2E7D32", "Telegram": "#6A1B9A"}
+# Colores de cada fuente (verde y morado como en el diagrama, en tonos claros para que se vean en fondo oscuro)
+COLORES = {"MQTT": "#4CAF50", "Telegram": "#6A1B9A"}
 
 SEGUNDOS_SIN_DATOS = 30  # El nodo publica cada 10 s; si pasan más de 30 s sin lecturas, corto la línea
 
@@ -159,12 +159,18 @@ def grafico(columna, titulo):
     if len(mqtt) > 0:
         fechas, valores = cortar_huecos(mqtt, columna)
         figura.add_trace(go.Scatter(x=fechas, y=valores, name="MQTT", mode="lines+markers",
-                                    line=dict(color=COLORES["MQTT"]), marker=dict(size=5), connectgaps=False))
+                                    line=dict(color=COLORES["MQTT"], width=1.5), marker=dict(size=3), connectgaps=False))
 
     # Las manuales son lecturas aisladas: si las uno con una línea parecería que medí todo el tiempo
     if len(telegram) > 0:
         figura.add_trace(go.Scatter(x=telegram["Fecha y hora"], y=telegram[columna], name="Telegram",
                                     mode="markers", marker=dict(color=COLORES["Telegram"], size=11)))
+
+    # Le dejo margen arriba y abajo al eje, así ningún dato queda pegado o cortado en el borde
+    minimo = tabla[columna].min()
+    maximo = tabla[columna].max()
+    margen = max((maximo - minimo) * 0.25, 1)  # Un cuarto del rango, y mínimo 1 unidad
+    figura.update_yaxes(range=[minimo - margen, maximo + margen])
 
     figura.update_layout(title=titulo, xaxis_title="Fecha y hora", yaxis_title=columna, legend_title="Fuente")
     figura.update_xaxes(tickformat="%Y-%m-%d\n%H:%M")

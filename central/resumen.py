@@ -9,7 +9,7 @@ from telegram import Bot
 # Leo las llaves del .env, igual que en central.py
 load_dotenv()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 TOKEN = os.getenv("TELEGRAM_TOKEN")
 CHAT_AUTORIZADO = os.getenv("TELEGRAM_CHAT_ID")
 
